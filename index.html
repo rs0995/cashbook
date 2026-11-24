@@ -211,6 +211,9 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
   .entry .main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 16px; }
   .entry .cat { font-size: 15px; color: var(--ink); }
 }
+.ret-row .switch { width: 100%; min-height: 44px; text-align: left; color: var(--ink); }
+.ret-row .switch small { display: block; color: var(--muted); font-size: 12px; }
+.ret-chip { border-color: var(--ink-soft); color: var(--ink-soft); }
 .mode-chip { border: 1px solid var(--marigold); color: var(--marigold-deep); border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .lock { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); }
 .lock svg { width: 13px; height: 13px; }
@@ -468,6 +471,9 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
               <button type="button" data-type="Credit" style="flex:1">Credit</button>
               <button type="button" data-type="Debit" class="on" style="flex:1">Debit</button>
             </div>
+          </div>
+          <div class="field ret-row">
+            <button type="button" class="switch" role="switch" aria-checked="false" id="retSw"><span class="knob"></span><span><b>Return</b><small id="retHint">Refund received: lowers this head's debit</small></span></button>
           </div>
           <div class="field">
             <label for="amt">Amount</label>
@@ -952,10 +958,13 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
   $('lFilterX').addEventListener('click', function () { S.lfilter = null; renderLedgers(); });
   // To recover / To pay back (from the Dashboard): only the recoverable heads' sub-heads with a balance on that side
   function settleHeads(hs, f) {
-    var side = function (x) { return f === 'recover' ? x.net < 0 : x.net > 0; }, out = [];
+    // cash entries only, as the Dashboard's Still to settle (cashNet; older scripts send only net)
+    var cn = function (x) { return x.cashNet != null ? x.cashNet : x.net; };
+    var side = function (x) { return f === 'recover' ? cn(x) < 0 : cn(x) > 0; }, out = [];
     hs.forEach(function (h) {
       if (!isRecov(h.head)) return;
-      var subs = h.subs.length ? h.subs.filter(side) : (side(h) ? [{ sub: '', credit: h.credit, debit: h.debit, net: h.net }] : []);
+      var subs = h.subs.length ? h.subs.filter(side) : (side(h) ? [{ sub: '', credit: h.credit, debit: h.debit, net: cn(h) }] : []);
+      subs = subs.map(function (x) { return Object.assign({}, x, { net: cn(x) }); });
       if (!subs.length) return;
       var c = 0, dbt = 0, n = 0; subs.forEach(function (x) { c += x.credit; dbt += x.debit; n += x.net; });
       out.push({ head: h.head, credit: c, debit: dbt, net: Math.round(n * 100) / 100, subs: subs });
@@ -1035,7 +1044,9 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
   }
   var LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
   var CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9.5 6 6 6-6 6"/></svg>';
-  function sign(t) { return (t.type === 'Credit' ? '+' : '−') + money(t.amt); }
+  // money in: a credit, or a debit's return (a refund); money out: a debit, or a credit's return
+  function isIn(t) { return (t.type === 'Credit') !== (t.amt < 0); }
+  function sign(t) { return (isIn(t) ? '+' : '−') + money(Math.abs(t.amt)); }
   function renderTxns() {
     var r = S.txData, box = $('days');
     if (!r.rows.length) { box.innerHTML = '<div class="sec empty">No transactions ' + (S.tx.scope === 'period' ? 'in this period' : 'match') + '.</div>'; return; }
@@ -1051,9 +1062,10 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
           return '<button class="entry" type="button" data-i="' + t._i + '">' +
             '<span class="stripe" style="background:' + headColor(t.head) + '"></span>' +
             '<span class="main"><span class="desc">' + esc(t.desc || t.head || '(no description)') + '</span>' +
-            '<span class="cat"><span class="hs">' + hs + '</span>' + (isCash(t.mode) ? '' : '<span class="mode-chip">' + esc(t.mode) + '</span>') +
+            '<span class="cat"><span class="hs">' + hs + '</span>' + (t.amt < 0 ? '<span class="mode-chip ret-chip">Return</span>' : '') +
+            (isCash(t.mode) ? '' : '<span class="mode-chip">' + esc(t.mode) + '</span>') +
             (t.locked ? '<span class="lock" title="Audited">' + LOCK + '</span>' : '') + '</span></span>' +
-            '<span class="amt' + (t.type === 'Credit' ? ' in' : '') + '">' + sign(t) + '</span>' + CHEV + '</button>';
+            '<span class="amt' + (isIn(t) ? ' in' : '') + '">' + sign(t) + '</span>' + CHEV + '</button>';
         }).join('') + '</div>';
     }).join('') + (r.total > r.rows.length ? '<div class="more">Showing the latest ' + r.rows.length + ' of ' + r.total + '. Search or filter to narrow down.</div>' : '');
     qa('#days .entry').forEach(function (b) { b.addEventListener('click', function () { openDetail(+b.dataset.i); }); });
@@ -1068,11 +1080,12 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
     $('dList').innerHTML =
       f('Description', t.desc ? esc(t.desc) : '<span class="muted">—</span>') +
       f('Date', esc(fmtDate(t.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))) +
-      f('Type', t.type === 'Credit' ? 'Credit (money in)' : 'Debit (money out)') +
+      f('Type', t.amt < 0 ? (t.type === 'Credit' ? 'Return of a credit (money given back)' : 'Return of a debit (refund received)')
+        : t.type === 'Credit' ? 'Credit (money in)' : 'Debit (money out)') +
       f('Head', '<span class="dot" style="background:' + headColor(t.head) + '"></span>' + esc(t.head || '—')) +
       f('Sub-head', t.sub ? esc(t.sub) : '<span class="muted">—</span>') +
       f('Mode of payment', esc(t.mode) + (isCash(t.mode) ? '' : '<span class="hint">Not in the cash tally</span>')) +
-      f('Amount', '<span class="big' + (t.type === 'Credit' ? ' in' : '') + '">' + sign(t) + '</span>') +
+      f('Amount', '<span class="big' + (isIn(t) ? ' in' : '') + '">' + sign(t) + '</span>') +
       (isRecov(t.head) ? f('Recoverable', 'Yes: to be recovered or paid back') : '') +
       (t.locked ? f('Audited', '<span class="lock">' + LOCK + '</span> In an audited period, so it can\'t be changed.') : '');
     $('dEdit').classList.toggle('hidden', !!t.locked);
@@ -1109,10 +1122,10 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
   $('dEdit').addEventListener('click', function () { var t = S.txData.rows[S.detail]; if (t && !t.locked) openEdit(t); });
   $('dDel').addEventListener('click', function () {
     var t = S.txData.rows[S.detail]; if (!t || t.locked) return;
-    if (!window.confirm('Delete this transaction? ' + t.head + ' ' + money(t.amt) + ' on ' + fmtDate(t.date) + '.')) return;
+    if (!window.confirm('Delete this transaction? ' + t.head + ' ' + sign(t) + ' on ' + fmtDate(t.date) + '.')) return;
     var at = S.detail;
     call('waDelete', t.row, { date: t.date, type: t.type, head: t.head, amt: t.amt }).then(function (r) {
-      S.dash = r.dash; renderDash(); toast('Deleted: ' + t.head + ' ' + money(t.amt));
+      S.dash = r.dash; renderDash(); toast('Deleted: ' + t.head + ' ' + sign(t));
       return loadTxns().then(function () {
         if (!S.txData || !S.txData.rows.length) { show('txns'); return; }
         S.detail = Math.min(at, S.txData.rows.length - 1); renderDetail();
@@ -1154,11 +1167,15 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
     form.type = t;
     qa('#typeSeg button').forEach(function (b) { var on = b.dataset.type === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     fillHeads(head || ''); fillSubs(sub || ''); syncRecov();
+    $('retHint').textContent = t === 'Credit' ? 'Cash given back: lowers this head\'s credit' : 'Refund received: lowers this head\'s debit';
   }
+  // Return: saved as a negative amount of the same type and head, so the head shows the net. Off by default.
+  function setRet(on) { form.ret = !!on; $('retSw').setAttribute('aria-checked', form.ret); }
+  $('retSw').addEventListener('click', function () { setRet(!form.ret); });
   qa('#typeSeg button').forEach(function (b) { b.addEventListener('click', function () { setType(b.dataset.type); }); });
   $('head').addEventListener('change', function () { fillSubs(''); syncRecov(); });
   function resetForm() {
-    setType('Debit'); fillModes('');
+    setType('Debit'); fillModes(''); setRet(false);
     $('amt').value = ''; $('desc').value = ''; $('date').value = S.today; $('date').min = S.minDate || '';
     qa('.inline-add', $('entryForm')).forEach(function (x) { x.classList.add('hidden'); });
   }
@@ -1167,7 +1184,8 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
     mountForm('sheet');
     $('sheetTitle').textContent = 'Edit transaction';
     setType(t.type, t.head, t.sub); fillModes(t.mode); syncRecov();
-    $('amt').value = t.amt; $('desc').value = t.desc; $('date').value = t.date; $('date').min = S.minDate || '';
+    setRet(t.amt < 0);
+    $('amt').value = Math.abs(t.amt); $('desc').value = t.desc; $('date').value = t.date; $('date').min = S.minDate || '';
     qa('.inline-add', $('entryForm')).forEach(function (x) { x.classList.add('hidden'); });
     openSheet('sheet');
     setTimeout(function () { $('amt').focus(); }, reduceMotion ? 0 : 260);
@@ -1212,14 +1230,14 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
     if (!head) { toast('Choose a head.', true); $('head').focus(); return; }
     if (g && g.subs.length && !$('sub').value) { toast('Choose a sub-head for ' + head + '.', true); $('sub').focus(); return; }
     var entry = { date: $('date').value, mode: $('mode').value, type: form.type, head: head, sub: $('sub').value, desc: $('desc').value,
-      amt: amt };
+      amt: amt, ret: !!form.ret };
     var t = S.editing;
     $('saveBtn').disabled = true;
     var p = t ? call('waUpdate', t.row, { date: t.date, type: t.type, head: t.head, amt: t.amt }, entry) : call('waAdd', entry);
     p.then(function (r) {
       S.dash = r.dash; renderDash();
       if (t) {
-        toast('Updated: ' + head + ' ' + money(amt));
+        toast('Updated: ' + (form.ret ? 'return, ' : '') + head + ' ' + money(amt));
         closeSheet('sheet');
         // stay on the same transaction (found again by its sheet row)
         return loadTxns().then(function () {
@@ -1227,9 +1245,9 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
           if (i >= 0) { S.detail = i; renderDetail(); } else show('txns');
         });
       }
-      // quick entry: keep type, head, sub-head, mode and date for the next one
-      toast('Saved: ' + head + ' ' + money(amt));
-      $('amt').value = ''; $('desc').value = ''; $('amt').focus();
+      // quick entry: keep type, head, sub-head, mode and date for the next one (Return goes back off)
+      toast('Saved: ' + (form.ret ? 'return, ' : '') + head + ' ' + money(amt));
+      $('amt').value = ''; $('desc').value = ''; setRet(false); $('amt').focus();
     }).catch(fail).then(function () { $('saveBtn').disabled = false; });
   });
 
