@@ -90,7 +90,7 @@ main { padding: 0 0 24px; max-width: 1180px; width: 100%; min-width: 0; margin: 
 .eq .equals .lbl { font-size: 14px; color: #C9D3DD; white-space: nowrap; }
 .closing { font-family: var(--num); font-stretch: 118%; font-weight: 780; font-size: 44px; line-height: 1; color: var(--marigold);
   font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.02em; }
-.band .foot { margin-top: 12px; font-size: 13px; color: #B7C3CF; display: flex; gap: 14px; flex-wrap: wrap; }
+.band .foot { margin-top: 12px; font-size: 13px; color: #B7C3CF; display: flex; justify-content: flex-end; }
 
 /* sections */
 .sec { background: var(--paper); margin: 12px; border-radius: var(--r-sheet); padding: 16px 16px 18px; }
@@ -417,7 +417,7 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
             <span class="op">−</span><button class="term" data-go="Debit"><span>Cash out</span><span class="num" id="eOut">—</span></button>
             <div class="equals"><span class="lbl">Cash in hand</span><span class="closing" id="eClose">—</span></div>
           </div>
-          <div class="foot"><span id="eCount"></span><span id="eAudit"></span></div>
+          <div class="foot"><span id="eAudit"></span></div>
         </div>
 
         <div class="sec">
@@ -570,6 +570,8 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
             <button class="switch" role="switch" aria-checked="false" data-set="hideHeads" aria-label="Hide empty heads"><span class="knob"></span></button></li>
           <li><div class="txt"><b>Hide empty sub-heads</b><small>Leave out sub-heads with nothing in cash this period. Needs Show sub-heads.</small></div>
             <button class="switch" role="switch" aria-checked="false" data-set="hideSubs" aria-label="Hide empty sub-heads"><span class="knob"></span></button></li>
+          <li><div class="txt"><b>Hide recoverable heads</b><small>Leave the recoverable heads out of the Summary and the PDF. Their net shows as one line, Recoverables (net), so the totals and cash in hand still add up.</small></div>
+            <button class="switch" role="switch" aria-checked="false" data-set="hideRecov" aria-label="Hide recoverable heads"><span class="knob"></span></button></li>
         </ul>
       </div>
       <div class="sec">
@@ -804,7 +806,6 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
     $('eIn').textContent = money(d.cashIn);
     $('eOut').textContent = money(d.cashOut);
     $('eClose').textContent = money(d.closing);
-    $('eCount').textContent = d.count + (d.count === 1 ? ' entry' : ' entries');
     $('eAudit').textContent = d.lastAudit ? 'Last audit ' + fmtDate(d.lastAudit) : 'Not audited yet';
     $('recov').innerHTML = [
       ['recover', 'To recover', d.recoverPending],
@@ -1391,7 +1392,7 @@ select:disabled, input:disabled { background-color: var(--mist); color: var(--mu
 
   // ---------- settings (the Summary's settings panel) ----------
   var SET_DONE = { showSubs: ['Sub-heads shown', 'Sub-heads hidden'], hideHeads: ['Empty heads hidden', 'Empty heads shown'],
-    hideSubs: ['Empty sub-heads hidden', 'Empty sub-heads shown'], pdfTxns: ['The PDF lists the entries', 'The PDF leaves out the entries'],
+    hideSubs: ['Empty sub-heads hidden', 'Empty sub-heads shown'], hideRecov: ['Recoverable heads hidden', 'Recoverable heads shown'], pdfTxns: ['The PDF lists the entries', 'The PDF leaves out the entries'],
     pdfHideNonCash: ['The PDF leaves out non-cash payments', 'The PDF shows non-cash payments'] };
   function renderSettings() {
     var st = S.settings || {};
